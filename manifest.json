@@ -1,0 +1,8 @@
+{
+  "category": "Dev Tools",
+  "description": "Pick colors visually, copy HEX/RGB/HSL, eyedropper, and save favorites",
+  "icon": "Palette",
+  "id": "color-picker",
+  "name": "Color Picker",
+  "version": "2.5.0"
+}
