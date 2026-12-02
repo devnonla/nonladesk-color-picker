@@ -187,6 +187,20 @@ module.exports = function ColorPicker({ ctx }) {
   const t = useTheme()
   const rootRef = useRef(null)
   useClearHostBackground(ctx, rootRef)
+  // A see-through window lets the wallpaper dominate; lay a mostly opaque tint over it that
+  // matches the host theme (read from the inherited text color: dark text = light theme).
+  const [veil, setVeil] = useState('transparent')
+  useEffect(() => {
+    const pick = () => {
+      const m = rootRef.current && getComputedStyle(rootRef.current).color.match(/[\d.]+/g)
+      const darkText = !m || (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) < 128
+      setVeil(darkText ? 'rgba(244,244,241,.65)' : 'rgba(28,28,30,.65)')
+    }
+    pick()
+    const mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)')
+    if (mq) mq.addEventListener('change', pick)
+    return () => { if (mq) mq.removeEventListener('change', pick) }
+  }, [])
   const [toast, showToast] = useToast(ctx)
 
   const [hex, setHex] = useState('#EB9D29')
@@ -263,7 +277,7 @@ module.exports = function ColorPicker({ ctx }) {
 
   return (
     <div ref={rootRef} className="cp-root" style={{
-      height: '100%', overflowY: 'auto', padding: 24, boxSizing: 'border-box', background: t.bg, color: t.ink, fontFamily: FONT,
+      height: '100%', overflowY: 'auto', padding: 24, boxSizing: 'border-box', background: veil, color: t.ink, fontFamily: FONT,
       '--cp-soft': t.soft, '--cp-accent': t.accent,
     }}>
       <style>{CSS}</style>

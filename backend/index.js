@@ -21,107 +21,118 @@ module.exports = async function setup(ctx) {
 
   const emit = async () => ctx.ipc.send('state-loaded', await load())
 
-  // Screen eyedropper: the webview has no EyeDropper API, so a tiny Swift helper runs macOS
-  // NSColorSampler, copies the HEX itself, prints it, and shows a small "Copied" HUD by the cursor
+  // Screen eyedropper: the webview has no EyeDropper API, so run macOS NSColorSampler from a small
+  // JavaScript-for-Automation script (osascript ships with macOS; nothing to install or compile).
+  // It copies the HEX itself, prints it, then shows a small "Copied #HEX" HUD by the cursor
   // (no system notification, so nothing for Focus / notification settings to block).
-  const SAMPLER_SRC = `import AppKit
-let app = NSApplication.shared
-app.setActivationPolicy(.accessory)
-app.activate(ignoringOtherApps: true)
+  const SAMPLER_JXA = String.raw`ObjC.import('AppKit')
+ObjC.import('stdlib')
 
-// Small "Copied" HUD next to the cursor; it never takes focus or clicks.
-func showHUD(_ hex: String, _ color: NSColor) {
-  let w: CGFloat = 150, h: CGFloat = 46
-  let m = NSEvent.mouseLocation
-  var frame = NSRect(x: m.x + 18, y: m.y - h - 18, width: w, height: h)
-  if let s = NSScreen.screens.first(where: { NSMouseInRect(m, $0.frame, false) }) {
-    let v = s.visibleFrame
-    frame.origin.x = min(max(frame.origin.x, v.minX + 8), v.maxX - w - 8)
-    frame.origin.y = min(max(frame.origin.y, v.minY + 8), v.maxY - h - 8)
+function run(argv) {
+  var app = $.NSApplication.sharedApplication
+  app.setActivationPolicy($.NSApplicationActivationPolicyAccessory)
+  app.finishLaunching
+  app.activateIgnoringOtherApps(true)
+
+  var pump = function (seconds) {
+    var until = $.NSDate.dateWithTimeIntervalSinceNow(seconds)
+    var ev = app.nextEventMatchingMaskUntilDateInModeDequeue($.NSEventMaskAny, until, $.NSDefaultRunLoopMode, true)
+    if (ev && !ev.isNil()) app.sendEvent(ev)
   }
-  let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-  panel.level = .statusBar
-  panel.isOpaque = false
-  panel.backgroundColor = .clear
+
+  var hex = argv[0] === 'hud' ? argv[1] : null
+  var picked = hex ? $.NSColor.colorWithSRGBRedGreenBlueAlpha(parseInt(hex.substr(1, 2), 16) / 255, parseInt(hex.substr(3, 2), 16) / 255, parseInt(hex.substr(5, 2), 16) / 255, 1) : null
+  if (!hex) {
+    var done = false
+    $.NSColorSampler.alloc.init.showSamplerWithSelectionHandler(function (color) {
+      if (color && !color.isNil()) {
+        var c = color.colorUsingColorSpace($.NSColorSpace.sRGBColorSpace)
+        var to = function (v) { var s = Math.round(v * 255).toString(16).toUpperCase(); return s.length < 2 ? '0' + s : s }
+        hex = '#' + to(c.redComponent) + to(c.greenComponent) + to(c.blueComponent)
+        picked = c
+      }
+      done = true
+    })
+    while (!done) pump(0.1)
+    if (!hex) $.exit(0)
+    var pb = $.NSPasteboard.generalPasteboard
+    pb.clearContents
+    pb.setStringForType($(hex), $.NSPasteboardTypeString)
+    $.NSFileHandle.fileHandleWithStandardOutput.writeData($(hex + '\n').dataUsingEncoding($.NSUTF8StringEncoding))
+  }
+
+  // "Copied #HEX" HUD next to the cursor; never takes focus or clicks.
+  var w = 150, h = 46
+  var m = $.NSEvent.mouseLocation
+  var x = m.x + 18, y = m.y - h - 18
+  var screens = ObjC.unwrap($.NSScreen.screens)
+  for (var i = 0; i < screens.length; i++) {
+    var f = screens[i].frame
+    if (m.x >= f.origin.x && m.x <= f.origin.x + f.size.width && m.y >= f.origin.y && m.y <= f.origin.y + f.size.height) {
+      var v = screens[i].visibleFrame
+      x = Math.min(Math.max(x, v.origin.x + 8), v.origin.x + v.size.width - w - 8)
+      y = Math.min(Math.max(y, v.origin.y + 8), v.origin.y + v.size.height - h - 8)
+    }
+  }
+  var panel = $.NSPanel.alloc.initWithContentRectStyleMaskBackingDefer($.NSMakeRect(x, y, w, h), $.NSWindowStyleMaskBorderless | $.NSWindowStyleMaskNonactivatingPanel, $.NSBackingStoreBuffered, false)
+  panel.level = $.NSStatusWindowLevel
+  panel.opaque = false
+  panel.backgroundColor = $.NSColor.clearColor
   panel.hasShadow = true
   panel.ignoresMouseEvents = true
-  panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-  panel.appearance = NSAppearance(named: .vibrantDark)
+  panel.collectionBehavior = 1 | 256
+  panel.appearance = $.NSAppearance.appearanceNamed($.NSAppearanceNameVibrantDark)
 
-  let fx = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: w, height: h))
-  fx.material = .hudWindow
-  fx.blendingMode = .behindWindow
-  fx.state = .active
+  var fx = $.NSVisualEffectView.alloc.initWithFrame($.NSMakeRect(0, 0, w, h))
+  fx.material = $.NSVisualEffectMaterialHUDWindow
+  fx.blendingMode = $.NSVisualEffectBlendingModeBehindWindow
+  fx.state = $.NSVisualEffectStateActive
   fx.wantsLayer = true
-  fx.layer?.cornerRadius = 13
-  fx.layer?.masksToBounds = true
+  fx.layer.cornerRadius = 13
+  fx.layer.masksToBounds = true
 
-  let sw = NSView(frame: NSRect(x: 11, y: 11, width: 24, height: 24))
-  sw.wantsLayer = true
-  sw.layer?.backgroundColor = color.cgColor
-  sw.layer?.cornerRadius = 7
-  sw.layer?.borderWidth = 1
-  sw.layer?.borderColor = NSColor.white.withAlphaComponent(0.3).cgColor
+  var sw = $.NSBox.alloc.initWithFrame($.NSMakeRect(11, 11, 24, 24))
+  sw.boxType = $.NSBoxCustom
+  sw.fillColor = picked
+  sw.borderColor = $.NSColor.colorWithWhiteAlpha(1, 0.3)
+  sw.borderWidth = 1
+  sw.cornerRadius = 7
   fx.addSubview(sw)
 
-  let title = NSTextField(labelWithString: "Copied")
-  title.font = .systemFont(ofSize: 10, weight: .semibold)
-  title.textColor = NSColor.white.withAlphaComponent(0.6)
-  title.frame = NSRect(x: 45, y: 24, width: w - 52, height: 14)
+  var title = $.NSTextField.labelWithString($('Copied'))
+  title.font = $.NSFont.systemFontOfSizeWeight(10, 0.3)
+  title.textColor = $.NSColor.colorWithWhiteAlpha(1, 0.6)
+  title.frame = $.NSMakeRect(45, 24, w - 52, 14)
   fx.addSubview(title)
 
-  let value = NSTextField(labelWithString: hex)
-  value.font = .monospacedSystemFont(ofSize: 13, weight: .semibold)
-  value.textColor = .white
-  value.frame = NSRect(x: 45, y: 7, width: w - 52, height: 18)
+  var value = $.NSTextField.labelWithString($(hex))
+  value.font = $.NSFont.monospacedSystemFontOfSizeWeight(13, 0.3)
+  value.textColor = $.NSColor.whiteColor
+  value.frame = $.NSMakeRect(45, 7, w - 52, 18)
   fx.addSubview(value)
 
   panel.contentView = fx
   panel.alphaValue = 0
-  panel.orderFrontRegardless()
-  NSAnimationContext.runAnimationGroup { c in
-    c.duration = 0.15
-    panel.animator().alphaValue = 1
-  }
-  DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
-    NSAnimationContext.runAnimationGroup({ c in
-      c.duration = 0.3
-      panel.animator().alphaValue = 0
-    }, completionHandler: { exit(0) })
-  }
+  panel.orderFrontRegardless
+  for (var a = 1; a <= 6; a++) { panel.alphaValue = a / 6; pump(0.025) }
+  var hold = $.NSDate.dateWithTimeIntervalSinceNow(1.3)
+  while ($.NSDate.date.compare(hold) < 0) pump(0.05)
+  for (var b = 9; b >= 0; b--) { panel.alphaValue = b / 10; pump(0.03) }
+  $.exit(0)
 }
-
-NSColorSampler().show { color in
-  guard let c = color?.usingColorSpace(.sRGB) else { exit(0) }
-  let hex = String(format: "#%02X%02X%02X", Int(round(c.redComponent * 255)), Int(round(c.greenComponent * 255)), Int(round(c.blueComponent * 255)))
-  let pb = NSPasteboard.general
-  pb.clearContents()
-  pb.setString(hex, forType: .string)
-  print(hex)
-  fflush(stdout)
-  showHUD(hex, c)
-}
-app.run()
 `
   let picking = false
   const ensureSampler = async () => {
     const dir = ctx.path.join(ctx.appPath, 'cache', 'color-picker')
-    const tag = ctx.crypto.createHash('sha1').update(SAMPLER_SRC).digest('hex').slice(0, 10)
-    const bin = ctx.path.join(dir, 'sampler-' + tag)
-    if (ctx.fs.existsSync(bin)) return bin
+    const file = ctx.path.join(dir, 'sampler.js')
     ctx.fs.mkdirSync(dir, { recursive: true })
-    for (const f of ctx.fs.readdirSync(dir)) if (f.startsWith('sampler')) ctx.fs.rmSync(ctx.path.join(dir, f), { force: true })
-    const src = ctx.path.join(dir, 'sampler.swift')
-    ctx.fs.writeFileSync(src, SAMPLER_SRC)
-    await new Promise((resolve, reject) => {
-      ctx.childProcess.execFile('swiftc', ['-O', src, '-o', bin], { timeout: 120000 }, (err, _o, stderr) => err ? reject(new Error(String(stderr || err.message).slice(0, 300))) : resolve())
-    })
-    return bin
+    if (!ctx.fs.existsSync(file) || ctx.fs.readFileSync(file, 'utf8') !== SAMPLER_JXA) ctx.fs.writeFileSync(file, SAMPLER_JXA)
+    return file
   }
 
   // Resolves with the first line the helper prints; the helper keeps running a moment to show its HUD.
   const runSampler = (bin) => new Promise((resolve, reject) => {
-    const child = ctx.childProcess.spawn(bin, [], { stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = ctx.childProcess.spawn('/usr/bin/osascript', ['-l', 'JavaScript', bin], { stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''
     let done = false
     const finish = (fn, v) => { if (!done) { done = true; clearTimeout(kill); fn(v) } }
@@ -131,7 +142,9 @@ app.run()
       if (out.includes('\n')) finish(resolve, out.split('\n')[0].trim())
     })
     child.on('error', (err) => finish(reject, err))
-    child.on('exit', () => finish(resolve, out.trim()))
+    let err = ''
+    child.stderr.on('data', (d) => { err += String(d) })
+    child.on('exit', (code) => (code && !out.trim() ? finish(reject, new Error(err.trim().slice(0, 300) || 'sampler exited with ' + code)) : finish(resolve, out.trim())))
   })
 
   ctx.ipc.on('pick-screen', async () => {

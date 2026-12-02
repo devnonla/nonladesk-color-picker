@@ -11,12 +11,11 @@ A Nonla Desk mini app for picking colors: grab any color on screen from the menu
 
 ## Requirements
 
-- Nonla Desk 0.7.0 or later, on macOS.
-- Xcode Command Line Tools (`swiftc`), to build the small screen-sampler helper. It is built once, on the first pick, which takes a few seconds. Install them with `xcode-select --install` if you don't have them.
+- Nonla Desk 0.7.0 or later, on macOS. Nothing else to install.
 
 ## What it touches
 
-- Builds and runs a small Swift helper in `~/.nonla-desk/cache/color-picker/` (NSColorSampler and a HUD window; it only reads the one pixel you click).
+- Runs a small script with macOS's built-in `osascript` (saved as `~/.nonla-desk/cache/color-picker/sampler.js`): it opens the system color sampler and the "Copied" HUD, and only reads the one pixel you click.
 - Writes the picked HEX to the clipboard.
 - Keeps the current color, history (last 12) and saved colors in the app's local storage.
 - No network access.

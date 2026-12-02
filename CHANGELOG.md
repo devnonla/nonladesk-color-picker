@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.5.1] - 2026-12-02
+
+- Pick from screen no longer needs Xcode Command Line Tools: the color sampler and the "Copied" HUD now run through macOS's built-in `osascript`, so there is nothing to install or compile, and the first pick is instant.
+- Less see-through: the main window gets a 65% light or dark tint over the window glass, and the panel's button and history card get the same 65% fill, so the wallpaper no longer shows through so strongly.
+- New icon: a white eyedropper on a Nonla orange glass tile.
+
 ## [2.5.0] - 2026-12-02
 
 First release as its own repo.

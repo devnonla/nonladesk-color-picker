@@ -34,6 +34,19 @@ module.exports = function ColorPickerPanel({ ctx }) {
   const [error, setError] = useState('')
   const timer = useRef(null)
   const rootRef = useRef(null)
+  // The card and button get a 65% light or dark fill (by host theme) so the wallpaper behind the tray glass stays quiet.
+  const [veil, setVeil] = useState('rgba(244,244,241,.65)')
+  useEffect(() => {
+    const pick = () => {
+      const m = rootRef.current && getComputedStyle(rootRef.current).color.match(/[\d.]+/g)
+      const darkText = !m || (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) < 128
+      setVeil(darkText ? 'rgba(244,244,241,.65)' : 'rgba(28,28,30,.65)')
+    }
+    pick()
+    const mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)')
+    if (mq) mq.addEventListener('change', pick)
+    return () => { if (mq) mq.removeEventListener('change', pick) }
+  }, [])
 
   // The tray paints its canvas color (--color-canvas) on the scroll container around the panel,
   // which hides the window's transparent / liquid-glass backing. Clear it while this panel is shown.
@@ -73,7 +86,7 @@ module.exports = function ColorPickerPanel({ ctx }) {
   const css = `
 .cpp button { transition: background .15s ease, transform .1s ease, opacity .15s ease, filter .15s ease; }
 .cpp button:active { transform: scale(.97); }
-.cpp .cpp-pick:hover { background: rgba(255,255,255,.42) !important; }
+.cpp .cpp-pick:hover { filter: brightness(1.04); }
 .cpp .cpp-row:hover { background: ${t.soft} !important; }
 .cpp .cpp-row .cpp-act { opacity: 0; }
 .cpp .cpp-row:hover .cpp-act, .cpp .cpp-row.is-done .cpp-act { opacity: 1; }
@@ -92,7 +105,7 @@ module.exports = function ColorPickerPanel({ ctx }) {
       <button type="button" className="cpp-pick" onClick={pickEyedropper} style={{
         height: 36, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 11, cursor: 'pointer',
         fontSize: 13, fontWeight: 600, fontFamily: FONT, color: t.ink, border: 0,
-        background: 'rgba(255,255,255,.3)', backdropFilter: 'blur(24px) saturate(1.6)', WebkitBackdropFilter: 'blur(24px) saturate(1.6)',
+        background: veil, backdropFilter: 'blur(24px) saturate(1.6)', WebkitBackdropFilter: 'blur(24px) saturate(1.6)',
       }}>
         <span style={{ display: 'flex', color: t.accent }}><Icon name="pipette" size={15} /></span> Pick from screen
       </button>
@@ -101,7 +114,7 @@ module.exports = function ColorPickerPanel({ ctx }) {
       {/* Liquid-glass card: frosted, translucent layer over the transparent tray */}
       <div className="cpp-glass-card" style={{
         flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', borderRadius: 18, padding: '12px 0 0 10px',
-        background: 'rgba(255,255,255,.22)', border: 0,
+        background: veil, border: 0,
         backdropFilter: 'blur(24px) saturate(1.6)', WebkitBackdropFilter: 'blur(24px) saturate(1.6)',
       }}>
         <div style={{ display: 'flex', alignItems: 'baseline', padding: '0 14px 8px 4px' }}>
